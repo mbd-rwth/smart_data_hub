@@ -22,6 +22,7 @@ from smart_data_hub.dataframe2yaml import export2yaml
 from smart_data_hub.merge_method import merge_property_value
 from smart_data_hub.merge_method import (
     generate_lognorm,
+    generate_norm,
     generate_PERT,
     generate_truncnorm,
     generate_uniform,
@@ -68,7 +69,7 @@ def default_merge_rock_unit():
             "Jurassic_Middle": ["Jurassic_Middle"],
             "Jurassic_Lower": ["Jurassic_Lower"],
             "Keuper": ["Keuper"],
-            "Buntsandstein_Muschelkalk": ["Buntsandstein_Muschelkalk", "Muschelkalk"],
+            "Buntsandstein_Muschelkalk": ["Buntsandstein_Muschelkalk", "Buntsandstein"],
             "Zechstein": ["Zechstein"],
             "basement": ["Zechstein"],
         },
@@ -113,9 +114,9 @@ def default_depth_for_merged_rock_units():
     return {
         "DE_South_Claystone": {
             "Quaternary_top": {
-                "value": 580,
+                "value": 570,
                 "value_min": 560,
-                "value_max": 570,
+                "value_max": 580,
                 "sampling_function": "generate_uniform",
             },
             "Quaternary_bottom": {
@@ -138,8 +139,8 @@ def default_depth_for_merged_rock_units():
             },
             "Jurassic_Middle_bottom": {
                 "value": -85.0,
-                "value_min": -60.0,
-                "value_max": -110.0,
+                "value_min": -110.0,
+                "value_max": -60.0,
                 "sampling_function": "generate_uniform",
             },
             "Host_rock_bottom": {
@@ -200,7 +201,7 @@ def default_depth_for_merged_rock_units():
             },
             "Host_rock_bottom": {
                 "value": -525.0,
-                "value_min": -535.0,
+                "value_min": -540.0,
                 "value_max": -510.0,
                 "sampling_function": "generate_uniform",
             },
@@ -231,7 +232,7 @@ def default_depth_for_merged_rock_units():
             "Keuper_bottom": {
                 "value": -1100.0,
                 "value_min": -1125.0,
-                "value_max": -1100.0,
+                "value_max": -1075.0,
                 "sampling_function": "generate_uniform",
             },
             "Buntsandstein_Muschelkalk_bottom": {
@@ -332,7 +333,7 @@ def default_depth_for_merged_rock_units():
                 "value": -1175.0,
                 "value_min": -1200.0,
                 "value_max": -1150.0,
-                "sampling_function": "generate_uniformm",
+                "sampling_function": "generate_uniform",
             },
             "basement_bottom": {
                 "value": -1800.0,

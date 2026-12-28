@@ -302,7 +302,7 @@ def load_vtkdata(
     """
     plotter_strata = pv.Plotter()
     if initial_call:
-        return plotter_strata.export_html(None)
+        return plotter_strata.trame.export_html(None)
     else:
         site_strata_df = pd.DataFrame.from_records(
             sites_material_props_dict[site_name]["site_props"]
@@ -331,7 +331,7 @@ def load_vtkdata(
                     )
 
         plotter_strata.show_grid()
-        return plotter_strata.export_html(None)
+        return plotter_strata.trame.export_html(None)
 
 
 hex_colors = RGBtxt_to_dict(files("smart_data_hub") / "dataset" / "RGB_stratigraphy.txt", color_type="to_hex")

@@ -1,16 +1,29 @@
 # YAML 1.2
 cff-version: "1.2.0"
-title: "smart_data_hub"
+title: "Smart Data Hub: Integrating subsurface properties into model-based decision-support tools"
 authors:
   - family-names: Chen
     given-names: Qian
+    affiliation: Methods for Model-based Development in Computational Engineering, RWTH Aachen University
     orcid: "https://orcid.org/0000-0001-7103-9330"
-date-released: 2026-07-14
+  - family-names: Menzel
+    given-names: Nino
+    affiliation: Geophysical Imaging and Monitoring, RWTH Aachen University
+    orcid: "https://orcid.org/0009-0000-5495-3235"
+  - family-names: Boxberg
+    given-names: Marc Sebastian
+    affiliation: Geophysical Imaging and Monitoring, RWTH Aachen University
+    orcid: "https://orcid.org/0000-0002-8538-4650"
+  - family-names: Kowalski
+    given-names: Julia
+    affiliation: Methods for Model-based Development in Computational Engineering, RWTH Aachen University
+    orcid: "https://orcid.org/0000-0003-4123-5896"
+date-released: 2026-12-28
 identifiers:
   - description: This DOI refers to all version
     type: doi
     value: "10.5281/zenodo.17939847"
-version: "2.0.0"
+version: "2.0.1"
 repository-code: "https://github.com/CQ-QianChen/smart_data_hub"
 keywords:
   - "reproducibility"

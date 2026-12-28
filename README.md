@@ -55,7 +55,7 @@ In addition, users must provide output paths for different data types.
 
 #### Usage:
 ```
-python smart_data_hub.export_data --config path/to/site_config.yaml \
+python -m smart_data_hub.export_data --config path/to/site_config.yaml \
     --path_to_save_rock_yaml output/path/to/rock_data \
     --path_to_save_site_yaml output/path/to/site_data \
     --path_to_save_site_geometry output/path/to/geometry
@@ -114,7 +114,7 @@ merge_unit_depth:
     value: -1175.0
     value_min: -1200.0
     value_max: -1150.0
-    sampling_function: generate_uniformm
+    sampling_function: generate_uniform
   basement_bottom: 
     value: -1800.0
     value_min: -1900.0

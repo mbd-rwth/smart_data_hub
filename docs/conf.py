@@ -17,16 +17,16 @@
 
 # -- Project information -----------------------------------------------------
 
-project = u"smart_data_hub"
-copyright = u"2026-07-14 15:29:28, Qian Chen"
-author = u"Qian Chen"
+project = "smart_data_hub"
+copyright = "2026-07-14 15:29:28, Qian Chen"
+author = "Qian Chen"
 
 # The version info for the project you're documenting, acts as replacement for
 # |version| and |release|, also used in various other places throughout the
 # built documents.
 #
 # The short X.Y version.
-version = "2.0.0"
+version = "2.0.1"
 # The full version, including alpha/beta/rc tags.
 release = version
 
@@ -61,7 +61,7 @@ todo_include_todos = False
 
 # -- Use autoapi.extension to run sphinx-apidoc -------
 
-autoapi_dirs = ['../src/smart_data_hub']
+autoapi_dirs = ["../src/smart_data_hub"]
 
 # -- Options for HTML output ----------------------------------------------
 
@@ -78,11 +78,12 @@ html_theme = "sphinx_rtd_theme"
 
 # -- Options for Intersphinx
 
-intersphinx_mapping = {'python': ('https://docs.python.org/3', None),
-                       # Commonly used libraries, uncomment when used in package
-                       'numpy': ('http://docs.scipy.org/doc/numpy/', None),
-                       'scipy': ('http://docs.scipy.org/doc/scipy/reference/', None),
-                       # 'scikit-learn': ('https://scikit-learn.org/stable/', None),
-                       # 'matplotlib': ('https://matplotlib.org/stable/', None),
-                       'pandas': ('http://pandas.pydata.org/docs/', None),
-                       }
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+    # Commonly used libraries, uncomment when used in package
+    "numpy": ("http://docs.scipy.org/doc/numpy/", None),
+    "scipy": ("http://docs.scipy.org/doc/scipy/reference/", None),
+    # 'scikit-learn': ('https://scikit-learn.org/stable/', None),
+    # 'matplotlib': ('https://matplotlib.org/stable/', None),
+    "pandas": ("http://pandas.pydata.org/docs/", None),
+}
