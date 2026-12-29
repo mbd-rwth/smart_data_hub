@@ -1,3 +1,4 @@
+import re
 import uuid
 from importlib.resources import files
 from ruamel.yaml import YAML
@@ -20,6 +21,42 @@ def sdh_namespace():
         uuid.UUID: The SDH namespace UUID.
     """
     return uuid.UUID("c02c3197-8a22-421d-9b86-66c88560e57b")
+
+
+# The random_state argument of a sampled_data string, e.g. ", random_state=21" in ".rvs(size=1000000, random_state=21)"
+RANDOM_STATE_ARGUMENT = re.compile(r"\s*,\s*random_state\s*=\s*\d+|random_state\s*=\s*\d+\s*,?\s*")
+
+
+def remove_random_state(sampled_data):
+    """Remove the random_state argument from a sampled_data string.
+
+    The ID describes the distribution, not which samples are drawn from it. The seed is derived from the ID
+    (see seed_from_id), so the ID has to be made without it.
+
+    Args:
+        sampled_data (str, list, None): The sampled_data of an entry.
+
+    Returns:
+        str, list, None: The sampled_data without the random_state argument, or the input if it is not a string.
+    """
+    if isinstance(sampled_data, str):
+        return RANDOM_STATE_ARGUMENT.sub("", sampled_data)
+    return sampled_data
+
+
+def seed_from_id(entry_id):
+    """Get the random seed for sampling an entry from its ID.
+
+    Each entry gets its own seed, so the samples of different entries are independent. The seed is the last
+    8 hex digits of the ID read as a number, so the same ID gives the same seed on every computer.
+
+    Args:
+        entry_id (str): The ID of the entry, a UUID.
+
+    Returns:
+        int: The seed, between 0 and 2**32 - 1 as numpy's RandomState requires.
+    """
+    return uuid.UUID(str(entry_id)).int & 0xFFFFFFFF
 
 
 def get_list_from_sequence(value):
@@ -86,7 +123,7 @@ def flatten_entry_dict(property_entry, property_name):
         "value_max": property_entry.get("value_max"),
         "value_std": property_entry.get("value_std"),
         "sample_size": pdf_info.get("sample_size"),
-        "sampled_data": pdf_info.get("sampled_data"),
+        "sampled_data": remove_random_state(pdf_info.get("sampled_data")),
         "unit_str": property_entry.get("unit_str"),
         "unit_base": property_entry.get("unit_base"),
         "variable_name": property_entry.get("variable_name"),

@@ -11,6 +11,7 @@ from scipy.stats import truncnorm
 from scipy.stats import uniform
 from smart_data_hub.generate_id import get_entry_str
 from smart_data_hub.generate_id import sdh_namespace
+from smart_data_hub.generate_id import seed_from_id
 from smart_data_hub.hydraulic2intrinic import hydraulic2intrinic
 from smart_data_hub.property2dataframe import preserve_value_type
 
@@ -412,14 +413,14 @@ def generate_norm(value, value_std, as_string=False, **kwargs):
 
 # Get the coefficient of variation (CV) for each property. Note: generated from recommended_CV.py
 dict_property_cv = {
-    "intrinsic_permeability": 4.18875,
-    "p_wave_velocity": 0.13319,
-    "specific_heat_capacity": 0.08823,
+    "intrinsic_permeability": 4.16024,
+    "p_wave_velocity": 0.13104,
+    "specific_heat_capacity": 0.08667,
     "electrical_resistivity": 1.61120,
-    "density": 0.07223,
-    "thermal_conductivity": 0.23402,
-    "porosity": 0.27030,
-    "s_wave_velocity": 0.13030,
+    "density": 0.07260,
+    "thermal_conductivity": 0.23512,
+    "porosity": 0.36285,
+    "s_wave_velocity": 0.12935,
 }
 
 
@@ -729,17 +730,14 @@ def merge_property_value(
             property_name = property_group_keys[0]
             # if all values are identical, then no sampling is needed
             if samples_std == 0.0:
-                samples_min, samples_max, sampling_rvs = None, None, None
+                samples_min, samples_max, sampling_dist = None, None, None
                 description_dist = "All values are identical. All samples are"
 
             elif (sampling_functions_by_property) and (property_name in sampling_functions_by_property):
                 # use desired sampling functions
 
                 sampling_function = sampling_functions_by_property[property_name]
-                sampling_rvs = (
-                    sampling_function(as_string=True, **sample_statistics_config)
-                    + f".rvs(size={sample_size}, random_state=21)"
-                )
+                sampling_dist = sampling_function(as_string=True, **sample_statistics_config)
                 # get distribution description according to the sampling function
                 description_dist = distribution_descriptions.get(
                     sampling_function,
@@ -748,12 +746,12 @@ def merge_property_value(
 
             else:
                 # use truncated normal distribution as default sampling function
-                sampling_rvs = (
-                    generate_truncnorm(as_string=True, **sample_statistics_config)
-                    + f".rvs(size={sample_size}, random_state=21)"
-                )
+                sampling_dist = generate_truncnorm(as_string=True, **sample_statistics_config)
                 # get distribution description for truncated normal distribution
                 description_dist = distribution_descriptions[generate_truncnorm]
+
+            # the random_state is added once the ID is made, because it is derived from the ID
+            sampling_rvs = None if sampling_dist is None else f"{sampling_dist}.rvs(size={sample_size})"
 
             # Get meta information
             ids_list = list(input_property_group["ID"])
@@ -794,6 +792,10 @@ def merge_property_value(
                         get_entry_str(property_dict, property_name),
                     ),
                 )
+                # sample each entry with its own seed, so the samples of different entries are independent
+                if sampling_dist is not None:
+                    seed = seed_from_id(property_dict["ID"])
+                    property_dict["sampled_data"] = f"{sampling_dist}.rvs(size={sample_size}, random_state={seed})"
             else:
                 msg = f"The allowed source_type entries are 'default' and 'merged'. The source_type '{source_type}' is not recognized!"
                 raise ValueError(

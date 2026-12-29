@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import scipy.constants as sc
+from smart_data_hub.merge_method import dict_property_cv
 from smart_data_hub.merge_method import format_number_adaptive
 from smart_data_hub.merge_method import generate_lognorm
 from smart_data_hub.merge_method import generate_PERT
@@ -916,7 +917,7 @@ def test_generate_samples(
     assert np.min(porosity_lognorm_df_samples) >= 0.0
     assert (
         np.std(porosity_lognorm_df_samples)
-        < value_rho * 0.27030  # multiple with the coefficient of variation (CV) for S-wave velocity
+        < value_rho * dict_property_cv["porosity"]  # multiple with the coefficient of variation (CV) for porosity
     )  # samples were filtered within three standard deviation of the mean
     assert abs(np.mean(porosity_lognorm_df_samples) - value_rho) < tol_rho
 
@@ -928,11 +929,11 @@ def test_generate_samples(
     )
 
     assert np.min(ip_lognorm_df_samples) >= 0.0
-    assert (
-        np.std(ip_lognorm_df_samples)
-        < value_ip * 4.18875  # multiple with the coefficient of variation (CV) for S-wave velocity
-    )  # samples were filtered within three standard deviation of the mean
-    assert abs(np.mean(ip_lognorm_df_samples) - value_ip) < value_ip * 4.18875
+    # multiple with the coefficient of variation (CV) for intrinsic permeability
+    ip_cv = dict_property_cv["intrinsic_permeability"]
+    # samples were filtered within three standard deviation of the mean
+    assert np.std(ip_lognorm_df_samples) < value_ip * ip_cv
+    assert abs(np.mean(ip_lognorm_df_samples) - value_ip) < value_ip * ip_cv
 
     hc_lognorm_df = test_masks_df[is_lognorm_mask & hc_mask]
     hc_lognorm_df_samples = generate_samples(

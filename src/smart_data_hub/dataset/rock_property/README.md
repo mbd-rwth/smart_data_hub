@@ -29,3 +29,4 @@ field:
     ID: STR                         # A unique ID for the data entry. It can be generated via the helper function: ../../src/generate_id.py.           
 ``` 
 
+The ID is made from all fields of the entry except the `random_state` argument in `sampled_data`. Merged and default entries are sampled with a `random_state` derived from their ID (the last 8 hex digits of the ID read as a number, see `seed_from_id` in ../../generate_id.py), so each entry has its own seed and the samples of different entries are independent.

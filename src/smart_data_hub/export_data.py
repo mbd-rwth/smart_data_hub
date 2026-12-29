@@ -34,6 +34,7 @@ from smart_data_hub.property2dataframe import combine_rock_site_property
 from smart_data_hub.property2dataframe import load_site_property
 from smart_data_hub.generate_id import sdh_namespace
 from smart_data_hub.generate_id import get_entry_str
+from smart_data_hub.generate_id import seed_from_id
 from smart_data_hub.dataframe2yaml import convert_to_flow_sequence
 
 
@@ -461,7 +462,8 @@ def export_site_depth_yaml(merge_unit_depth, path_to_save_site_geometry) -> None
     for rock_interface, depth_data in merge_unit_depth.items():
         sampling_function = eval(depth_data["sampling_function"])
         sampling_dist_str = sampling_function(as_string=True, **depth_data)
-        samples_string = sampling_dist_str + ".rvs(size=1000000, random_state=21)"
+        # the random_state is added once the ID is made, because it is derived from the ID
+        samples_string = sampling_dist_str + ".rvs(size=1000000)"
 
         sampling_dist = sampling_function(as_string=False, **depth_data)
         dist_min, dist_max = sampling_dist.support()
@@ -499,6 +501,11 @@ def export_site_depth_yaml(merge_unit_depth, path_to_save_site_geometry) -> None
         SDH_NAMESPACE = sdh_namespace()
         sampled_depth_date["tag"]["ID"] = str(
             uuid.uuid5(SDH_NAMESPACE, get_entry_str(sampled_depth_date, rock_interface))
+        )
+        # sample each interface with its own seed, so the depths of different interfaces are independent
+        seed = seed_from_id(sampled_depth_date["tag"]["ID"])
+        sampled_depth_date["probability_distribution"]["sampled_data"] = (
+            f"{sampling_dist_str}.rvs(size=1000000, random_state={seed})"
         )
 
         all_sampled_depth_date[rock_interface] = [sampled_depth_date]
