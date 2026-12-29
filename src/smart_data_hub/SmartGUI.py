@@ -1,4 +1,7 @@
+import math
 import os
+import re
+import tempfile
 from importlib.resources import files
 import dash_bootstrap_components as dbc
 import numpy as np
@@ -12,9 +15,10 @@ from dash import State
 from dash import dash_table
 from dash import dcc
 from dash import html
+from dash.exceptions import PreventUpdate
 from smart_data_hub.add_default import add_default_df
 from smart_data_hub.add_default import find_missing_properties
-from smart_data_hub.data_tagging import get_tagged_data_mask
+from smart_data_hub.data_tagging import string_in_strings
 from smart_data_hub.dataframe2yaml import dataframe2yaml_str
 from smart_data_hub.generate_geomodel import export_gempy2grid
 from smart_data_hub.generate_geomodel import generate_geomodel_for_site
@@ -26,50 +30,67 @@ from smart_data_hub.property2dataframe import load_rock_property
 from smart_data_hub.property2dataframe import load_site_property
 from smart_data_hub.property2dataframe import preserve_value_type
 
-operators = [
-    ["ge ", ">="],
-    ["le ", "<="],
-    ["lt ", "<"],
-    ["gt ", ">"],
-    ["ne ", "!="],
-    ["eq ", "="],
-    ["contains "],
-    ["datestartswith "],
-]
+# Filter operators as the DataTable writes them (after an optional case prefix "s" or "i"),
+# mapped to the operator names used below.
+operators = {
+    ">=": "ge",
+    "ge": "ge",
+    "<=": "le",
+    "le": "le",
+    "<": "lt",
+    "lt": "lt",
+    ">": "gt",
+    "gt": "gt",
+    "!=": "ne",
+    "ne": "ne",
+    "=": "eq",
+    "eq": "eq",
+    "contains": "contains",
+    "datestartswith": "datestartswith",
+}
+# One filter part: "{column} operator value", e.g. '{description} scontains "Middle Barremian"'.
+filter_part_pattern = re.compile(r"^\s*\{(?P<name>[^}]*)\}\s*(?P<operator>\S+)(?:\s+(?P<value>.*))?$", re.DOTALL)
 
 
 def split_filter_part(filter_part):
     """Parse the filter part of the filter string. Adopted from the Dash documentation [https://dash.plotly.com/datatable/filtering] accessed on 13/10/2025.
+
+    The operator is read only from the word right after the {column} name, so text in the value
+    that looks like an operator (e.g. "ne " in "claystone formation") does not change the filter.
 
     Args:
         filter_part (str or None): A part of the filter string.
 
     Returns:
         str: column name
-        str: operator
-        str: value
+        str: operator: "eq", "ne", "lt", "le", "gt", "ge", "contains" or "datestartswith"
+        str | float: value; unquoted numbers become floats, except for "contains" and
+            "datestartswith", which always compare text
     """
-    for operator_type in operators:
-        for operator in operator_type:
-            if operator in filter_part:
-                name_part, value_part = filter_part.split(operator, 1)
-                name = name_part[name_part.find("{") + 1 : name_part.rfind("}")]
+    match = filter_part_pattern.match(filter_part or "")
+    if match is None or not (match["value"] or "").strip():
+        return [None] * 3
 
-                value_part = value_part.strip()
-                v0 = value_part[0]
-                if v0 == value_part[-1] and v0 in ("'", '"', "`"):
-                    value = value_part[1:-1].replace("\\" + v0, v0)
-                else:
-                    try:
-                        value = float(value_part)
-                    except ValueError:
-                        value = value_part
+    token = match["operator"].lower()
+    operator = operators.get(token)
+    if operator is None and token[:1] in ("s", "i"):  # case-sensitive or case-insensitive variant
+        operator = operators.get(token[1:])
+    if operator is None:  # e.g. "is blank": not supported, the part is ignored
+        return [None] * 3
 
-                # word operators need spaces after them in the filter string,
-                # but we don't want these later
-                return name, operator_type[0].strip(), value
+    value_part = match["value"].strip()
+    v0 = value_part[0]
+    if len(value_part) > 1 and v0 == value_part[-1] and v0 in ("'", '"', "`"):
+        value = value_part[1:-1].replace("\\" + v0, v0)
+    elif operator in ("contains", "datestartswith"):
+        value = value_part
+    else:
+        try:
+            value = float(value_part)
+        except ValueError:
+            value = value_part
 
-    return [None] * 3
+    return match["name"], operator, value
 
 
 def list2str(property_df):
@@ -220,7 +241,7 @@ def create_stratigraphic_table(site_strata, strata_props_descriptions):
                     stratigraphy_colors.append(hex_colors[id_name])
                 except KeyError:  # if the id_name is not within the international chronostratigraphic chart, then use
                     # its parents color.
-                    stratigraphy_colors.append(stratigraphy_colors[-1])
+                    stratigraphy_colors.append(stratigraphy_colors[ids.index(root)])
 
                 if id_name.split("-") in site_strata:
                     ids_descriptions.append(strata_props_descriptions[d_k])
@@ -265,20 +286,73 @@ def filter_table_df(filter, property_df):
     update_property_df = property_df.copy()
     for filter_part in filtering_expressions:
         col_name, operator, filter_value = split_filter_part(filter_part)
+        if operator is None:
+            continue
+
+        if col_name in update_property_df.columns:
+            column = update_property_df[col_name]
+        else:  # e.g. a tag column that Merge Data removed: every cell is empty
+            column = pd.Series(None, index=update_property_df.index, dtype=object)
 
         if operator in ("eq", "ne", "lt", "le", "gt", "ge"):
-            # these operators match pandas series operator method names
-            update_property_df = update_property_df.loc[getattr(update_property_df[col_name], operator)(filter_value)]
+            # these operators match pandas series operator method names; numbers are compared as
+            # numbers, anything else as the text shown in the table
+            if isinstance(filter_value, float):
+                values = column.map(cell_number)
+            else:
+                values = column.map(cell_text)
+            mask = getattr(values, operator)(filter_value)
         elif operator == "contains":
-            filter_value = [value.strip() for value in filter_value.split(",")]
-            filtered_masks = get_tagged_data_mask(property_df, col_name, filter_value)
-            update_property_df = update_property_df[filtered_masks]
-        elif operator == "datestartswith":
+            # several comma-separated values: keep rows that contain any of them
+            targets = [value.strip() for value in filter_value.split(",") if value.strip()]
+            if not targets:
+                continue
+            mask = column.map(
+                lambda cell, targets=targets: any(
+                    string_in_strings(target, cell_for_contains(cell)) for target in targets
+                ),
+            )
+        else:  # "datestartswith"
             # this is a simplification of the front-end filtering logic,
             # only works with complete fields in standard format
-            update_property_df = update_property_df.loc[update_property_df[col_name].str.startswith(filter_value)]
+            mask = column.map(lambda cell, start=filter_value: (cell_text(cell) or "").startswith(start))
+
+        update_property_df = update_property_df.loc[mask.astype(bool)]
 
     return update_property_df
+
+
+def is_empty_cell(cell):
+    """Check whether a table cell is empty (None or NaN)."""
+    return cell is None or (isinstance(cell, float) and math.isnan(cell))
+
+
+def cell_text(cell):
+    """Return the text of a table cell as the table shows it: lists joined by ", ", empty cells as None."""
+    if isinstance(cell, list):
+        return ", ".join(map(str, cell))
+    if is_empty_cell(cell):
+        return None
+    return str(cell)
+
+
+def cell_number(cell):
+    """Return a table cell as a number, or NaN if it is not one."""
+    if isinstance(cell, (list, bool)) or is_empty_cell(cell):
+        return np.nan
+    try:
+        return float(cell)
+    except (TypeError, ValueError):
+        return np.nan
+
+
+def cell_for_contains(cell):
+    """Prepare a table cell for string_in_strings: lists and text stay, numbers become text, empty cells None."""
+    if isinstance(cell, (list, str)):
+        return cell
+    if is_empty_cell(cell):
+        return None
+    return str(cell)
 
 
 def load_vtkdata(
@@ -300,10 +374,11 @@ def load_vtkdata(
     Returns:
         str: HTML string of the 3D structural geomodel.
     """
-    plotter_strata = pv.Plotter()
     if initial_call:
-        return plotter_strata.trame.export_html(None)
-    else:
+        return pv.Plotter().trame.export_html(None)
+
+    plotter_strata = pv.Plotter(off_screen=True)
+    try:
         site_strata_df = pd.DataFrame.from_records(
             sites_material_props_dict[site_name]["site_props"]
         )
@@ -315,8 +390,8 @@ def load_vtkdata(
             ].iloc[0]
 
             if isinstance(stratum_props_file_paths, list):  # not None or nan
-                for stratum_props_file_path in stratum_props_file_paths:
-                    stratum_ply = pv.read(os.path.join(files("smart_data_hub"),stratum_props_file_path))
+                for i, stratum_props_file_path in enumerate(stratum_props_file_paths):
+                    stratum_ply = read_surface_mesh(os.path.join(files("smart_data_hub"), stratum_props_file_path))
                     stratum_opacity = 1
                     # highlight the clicked layer
                     if clicked_layer_name in stratum_colors_dict.keys():
@@ -324,14 +399,37 @@ def load_vtkdata(
                             stratum_color = "#D3D3D3"
                             stratum_opacity = 0.4
                     plotter_strata.add_mesh(
-                        stratum_ply,
+                        stratum_ply.copy(deep=False),
                         color=stratum_color,
-                        name=stratum,
+                        # a layer can have several surface files; each needs its own name
+                        name=f"{stratum}_{i}",
                         opacity=stratum_opacity,
                     )
 
         plotter_strata.show_grid()
         return plotter_strata.trame.export_html(None)
+    finally:
+        # PyVista keeps every plotter alive until it is closed, so each redraw would leak memory
+        plotter_strata.close()
+
+
+surface_meshes = {}
+
+
+def read_surface_mesh(file_path):
+    """Read a geometry surface file once and keep the mesh for later redraws of the 3D model.
+
+    A read that fails raises an error and is not kept, so the next redraw reads the file again.
+
+    Args:
+        file_path (str): path to the surface file.
+
+    Returns:
+        pyvista.DataSet: the surface mesh.
+    """
+    if file_path not in surface_meshes:
+        surface_meshes[file_path] = pv.read(file_path)
+    return surface_meshes[file_path]
 
 
 hex_colors = RGBtxt_to_dict(files("smart_data_hub") / "dataset" / "RGB_stratigraphy.txt", color_type="to_hex")
@@ -786,6 +884,8 @@ def add_default(datatable_data, add_default_clicks, filter, lithologies):
     prevent_initial_call=True,
 )
 def confirm_merge_add(merge_data_clicks, datatable_data):
+    if not datatable_data:  # the table filter matches no rows
+        return True, "There are no rows to merge. Clear the table filter first."
     # convert to pandas DataFrame
     datatable_data_merge_pd = str2list(pd.DataFrame.from_records(datatable_data)).copy()
     # --- Check if there are any missing values in sampled_data --- #
@@ -812,6 +912,8 @@ def confirm_merge_add(merge_data_clicks, datatable_data):
     prevent_initial_call=True,
 )
 def merge_data(datatable_data, merge_data_clicks, filter):
+    if not datatable_data:  # nothing to merge
+        raise PreventUpdate
 
     update_property_df_merge_data = merge_property_value(
         str2list(pd.DataFrame.from_records(datatable_data)),
@@ -864,6 +966,8 @@ def lithology_table_buttons(properties_table_style):
     prevent_initial_call=True,
 )
 def export_props_data(btn_export_data, datatable_data, export_file_type, click_data):
+    if not datatable_data:  # the table filter matches no rows
+        raise PreventUpdate
     data_df = pd.DataFrame.from_records(datatable_data)
     # Preserve float for scalar and string for expression and dictionary
     data_df[["value", "value_min", "value_max", "value_std"]] = data_df[
@@ -943,28 +1047,24 @@ def display_geomodel(
     prevent_initial_call=True,
 )
 def export_geomodel(btn_export_geomodel, export_model_type, site_name):
+    # the button is active before a site is chosen; there is nothing to export then
+    if export_model_type != "VTK" or site_name not in geometry_folder_list:
+        raise PreventUpdate
 
-    if export_model_type == "VTK":
-        geo_model = generate_geomodel_for_site(
-            site_name,
-            refinement=4,
-            resolution=[50, 50, 50],
-        )
-        # export the regular grid of the model
-
-        save_output_folder_path = os.path.join("assets")
-
-        if not os.path.exists(save_output_folder_path):
-            os.makedirs(save_output_folder_path)
-
+    geo_model = generate_geomodel_for_site(
+        site_name,
+        refinement=4,
+        resolution=[50, 50, 50],
+    )
+    # export the regular grid of the model to a temporary folder; send_file reads the file right away
+    output_filename = f"{site_name}_3D_model.vtk"
+    with tempfile.TemporaryDirectory() as save_output_folder_path:
         export_gempy2grid(
             geo_model,
             save_output_folder_path,
-            output_filename=f"{site_name}_3D_model.vtk",
+            output_filename=output_filename,
         )
-        return dcc.send_file(
-            os.path.join(save_output_folder_path, f"{site_name}_3D_model.vtk")
-        )
+        return dcc.send_file(os.path.join(save_output_folder_path, output_filename))
 
 
 if __name__ == "__main__":

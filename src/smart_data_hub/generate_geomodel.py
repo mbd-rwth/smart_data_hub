@@ -90,10 +90,13 @@ def export_gempy2grid(
         output_filename (str): Name of the output VTK file.
     """
     # export the regular grid of the model
-    resolution = geo_model.grid.regular_grid.resolution
-    grid_3d = geo_model.regular_grid_coordinates.reshape(*(resolution + 1), 3).T
-    regular_mesh = pv.StructuredGrid(*grid_3d)
-    regular_mesh["Lithology"] = geo_model.solutions.raw_arrays.lith_block
+    nx, ny, nz = (int(n) for n in geo_model.grid.regular_grid.resolution)
+    # corner points in GemPy's order (z fastest); x stays the grid's first axis so that every
+    # cell is right-handed (positive volume), as simulators such as OpenGeoSys require
+    grid_3d = geo_model.regular_grid_coordinates.reshape(nx + 1, ny + 1, nz + 1, 3)
+    regular_mesh = pv.StructuredGrid(grid_3d[..., 0], grid_3d[..., 1], grid_3d[..., 2])
+    # GemPy orders the cells with z fastest, a StructuredGrid with x fastest
+    regular_mesh["Lithology"] = geo_model.solutions.raw_arrays.lith_block.reshape(nx, ny, nz).ravel(order="F")
     regular_mesh.save(os.path.join(save_output_folder_path, output_filename))
     print(f"Saved {output_filename} !")
 

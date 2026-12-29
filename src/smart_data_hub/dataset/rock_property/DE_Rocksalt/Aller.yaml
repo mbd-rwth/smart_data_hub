@@ -128,26 +128,6 @@ porosity:
     simplified_lithology: [Rocksalt]
     ID: e7dd28b9-bafd-53bb-9ef4-b4d11f2a8196
 hydraulic_conductivity:
-- source: null
-  type: scalar
-  value: null
-  value_min: null
-  value_max: null
-  value_std: null
-  probability_distribution:
-    sample_size: null
-    sampled_data: null
-  unit_str: m/s
-  unit_base: [0, 1, -1, 0, 0, 0, 0]
-  variable_name: null
-  variable_unit_str: null
-  variable_unit_base: null
-  description: null
-  tag:
-    agency: null
-    location: null
-    simplified_lithology: null
-    ID: null
 - source: stork1998
   type: scalar
   value: 1.0e-11

@@ -463,6 +463,8 @@ def generate_samples(
     ):
         if sample_size is None or np.isnan(sample_size):
             sample_size = 1000000
+        # rvs() needs an integer size; the GUI table can hand back whole numbers as floats
+        sample_size = int(sample_size)
         if df_pdf_type == "is_pdf_df":
             # if the scipy.stats.rvs or numpy array is provided
             samples = eval(sampled_data) if isinstance(sampled_data, str) else np.array(sampled_data)

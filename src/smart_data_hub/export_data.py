@@ -10,6 +10,7 @@ Usage:
 import argparse
 import os
 import sys
+from importlib.resources import files
 from pathlib import Path
 import pandas as pd
 import yaml
@@ -28,7 +29,9 @@ from smart_data_hub.merge_method import (
     generate_uniform,
 )
 from smart_data_hub.merge_method import format_number_adaptive
+from smart_data_hub.load_path import get_path_in_dir
 from smart_data_hub.property2dataframe import combine_rock_site_property
+from smart_data_hub.property2dataframe import load_site_property
 from smart_data_hub.generate_id import sdh_namespace
 from smart_data_hub.generate_id import get_entry_str
 from smart_data_hub.dataframe2yaml import convert_to_flow_sequence
@@ -437,6 +440,15 @@ def export_site_merged_yaml(
         yaml.dump(yaml_dict, f, sort_keys=False, default_flow_style=None)
 
 
+DISTRIBUTION_NAMES = {
+    "generate_uniform": "uniform",
+    "generate_norm": "normal",
+    "generate_truncnorm": "truncated normal",
+    "generate_lognorm": "log-normal",
+    "generate_PERT": "PERT",
+}
+
+
 def export_site_depth_yaml(merge_unit_depth, path_to_save_site_geometry) -> None:
     """Export a YAML file describing the depths of a geological site's layers.
 
@@ -476,8 +488,11 @@ def export_site_depth_yaml(merge_unit_depth, path_to_save_site_geometry) -> None
         sampled_depth_date["unit_base"] = convert_to_flow_sequence(
             [0, 1, 0, 0, 0, 0, 0]
         )
+        distribution_name = DISTRIBUTION_NAMES.get(
+            depth_data["sampling_function"], depth_data["sampling_function"]
+        )
         sampled_depth_date["description"] = (
-            f"A uniform distribution fitted from the given data values."
+            f"A {distribution_name} distribution fitted from the given data values."
         )
         sampled_depth_date["tag"] = {"ID": None}
 
@@ -570,9 +585,108 @@ def validate_config(config) -> None:
     Raises:
         ValueError: missing required field message.
     """
+    if not isinstance(config, dict):
+        msg = "The config file must contain key: value settings, e.g. 'site_name: DE_South_Claystone'"
+        raise ValueError(msg)
     missing = [field for field in REQUIRED_FIELDS if field not in config]
     if missing:
         msg = f"Missing required config field(s): {missing}"
+        raise ValueError(msg)
+
+
+def get_site_rock_layers():
+    """Get the rock layers of every site in the dataset.
+
+    Returns:
+        dict[str, list[str]]: rock layer names for each site name.
+    """
+    site_path = files("smart_data_hub") / "dataset" / "site"
+    yaml_site_paths = [path for path in get_path_in_dir(site_path) if path.endswith(".yaml")]
+    site_df = load_site_property(yaml_site_paths)
+    return {site: list(layers) for site, layers in site_df.groupby("site", sort=False)["rock_layer"]}
+
+
+def check_merge_unit_rock_prop(merge_unit_rock_prop, site_rock_layers, site_name) -> None:
+    """Check that every merged unit lists rock layers that exist for the site.
+
+    Args:
+        merge_unit_rock_prop (dict[str, list[str]]): Mapping of merged unit to the rock layers that should be combined.
+        site_rock_layers (list[str]): rock layers of the site.
+        site_name (str): Name of the site.
+
+    Raises:
+        ValueError: a merged unit is not a list, or names rock layers that the site does not have.
+    """
+    if not isinstance(merge_unit_rock_prop, dict):
+        msg = "merge_unit_rock_prop must map each merged unit to a list of rock layers"
+        raise ValueError(msg)
+    problems = []
+    for merge_unit, rock_layers in merge_unit_rock_prop.items():
+        if not isinstance(rock_layers, list):
+            problems.append(f"{merge_unit}: must be a list of rock layers")
+            continue
+        unknown = [rock_layer for rock_layer in rock_layers if rock_layer not in site_rock_layers]
+        if unknown:
+            problems.append(f"{merge_unit}: unknown rock layer(s) {', '.join(map(str, unknown))}")
+    if problems:
+        msg = (
+            f"Invalid merge_unit_rock_prop for site {site_name}:\n  "
+            + "\n  ".join(problems)
+            + f"\nRock layers of this site: {', '.join(site_rock_layers)}"
+        )
+        raise ValueError(msg)
+
+
+def check_merge_unit_depth(merge_unit_depth) -> None:
+    """Check the depth settings of every rock interface before anything is exported.
+
+    Each interface needs a sampling function, value_min < value_max, value_min < value < value_max
+    and a positive value_std (where these are given), and the sampling function must give a
+    distribution with a finite mean and standard deviation.
+
+    Args:
+        merge_unit_depth (dict[str, dict]): Mapping of rock interface to its depth settings.
+
+    Raises:
+        ValueError: lists every interface whose settings are invalid.
+    """
+    if not isinstance(merge_unit_depth, dict):
+        msg = "merge_unit_depth must map each rock interface to its depth settings"
+        raise ValueError(msg)
+    problems = []
+    for rock_interface, depth_data in merge_unit_depth.items():
+        if not isinstance(depth_data, dict) or "sampling_function" not in depth_data:
+            problems.append(f"{rock_interface}: no sampling_function given")
+            continue
+        value = depth_data.get("value")
+        value_min = depth_data.get("value_min")
+        value_max = depth_data.get("value_max")
+        value_std = depth_data.get("value_std")
+        if value_min is not None and value_max is not None and not value_min < value_max:
+            problems.append(f"{rock_interface}: value_min ({value_min}) must be smaller than value_max ({value_max})")
+        elif value is not None and (
+            (value_min is not None and not value_min < value) or (value_max is not None and not value < value_max)
+        ):
+            problems.append(
+                f"{rock_interface}: value ({value}) must lie between "
+                f"value_min ({value_min}) and value_max ({value_max})",
+            )
+        elif value_std is not None and not value_std > 0:
+            problems.append(f"{rock_interface}: value_std ({value_std}) must be positive")
+        else:
+            sampling_function_name = depth_data["sampling_function"]
+            try:
+                sampling_dist = eval(sampling_function_name)(as_string=False, **depth_data)
+                finite = np.isfinite(sampling_dist.mean()) and np.isfinite(sampling_dist.std())
+            except (NameError, SyntaxError, TypeError, ValueError, ArithmeticError) as e:
+                problems.append(f"{rock_interface}: {sampling_function_name} cannot be used with these settings ({e})")
+            else:
+                if not finite:
+                    problems.append(
+                        f"{rock_interface}: {sampling_function_name} gives no finite mean and standard deviation",
+                    )
+    if problems:
+        msg = "Invalid merge_unit_depth:\n  " + "\n  ".join(problems)
         raise ValueError(msg)
 
 
@@ -597,6 +711,24 @@ def build_site_config(
     validate_config(raw_config)
 
     site_name = raw_config["site_name"]
+    site_rock_layers = get_site_rock_layers()
+    if site_name not in site_rock_layers:
+        msg = f"Unknown site_name '{site_name}'. Available sites: {', '.join(sorted(site_rock_layers))}"
+        raise ValueError(msg)
+
+    # use the built-in defaults only for settings the config does not give
+    merge_unit_rock_prop = raw_config.get("merge_unit_rock_prop")
+    if merge_unit_rock_prop is None:
+        merge_unit_rock_prop = default_merge_rock_unit().get(site_name)
+    merge_unit_depth = raw_config.get("merge_unit_depth")
+    if merge_unit_depth is None:
+        merge_unit_depth = default_depth_for_merged_rock_units().get(site_name)
+    for setting, value in [("merge_unit_rock_prop", merge_unit_rock_prop), ("merge_unit_depth", merge_unit_depth)]:
+        if value is None:
+            msg = f"There is no default {setting} for site {site_name}; add {setting} to the config file"
+            raise ValueError(msg)
+    check_merge_unit_rock_prop(merge_unit_rock_prop, site_rock_layers[site_name], site_name)
+    check_merge_unit_depth(merge_unit_depth)
 
     sampling_functions_by_property_dict = raw_config.get(
         "sampling_functions_by_property"
@@ -614,12 +746,8 @@ def build_site_config(
         "site_name": raw_config["site_name"],
         "tag_dict": raw_config.get("tag_dict"),
         "sampling_functions_by_property": sampling_functions_by_property,
-        "merge_unit_rock_prop": raw_config.get(
-            "merge_unit_rock_prop", default_merge_rock_unit()[site_name]
-        ),
-        "merge_unit_depth": raw_config.get(
-            "merge_unit_depth", default_depth_for_merged_rock_units()[site_name]
-        ),
+        "merge_unit_rock_prop": merge_unit_rock_prop,
+        "merge_unit_depth": merge_unit_depth,
         "path_to_save_rock_yaml": path_to_save_rock_yaml,
         "path_to_save_site_yaml": path_to_save_site_yaml,
         "path_to_save_site_geometry": path_to_save_site_geometry,
@@ -635,8 +763,8 @@ def main() -> None:
             args.path_to_save_site_yaml,
             args.path_to_save_site_geometry,
         )
-    except (FileNotFoundError, ValueError):
-        sys.exit(1)
+    except (FileNotFoundError, ValueError) as e:
+        sys.exit(f"Error: {e}")
 
     for path_key in [
         "path_to_save_rock_yaml",

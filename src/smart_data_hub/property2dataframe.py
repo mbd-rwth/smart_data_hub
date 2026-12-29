@@ -34,7 +34,7 @@ def load_rock_property(yaml_rock_property_paths):
     records = []
     for filepath in yaml_rock_property_paths:
         # save site name
-        site = os.path.dirname(filepath).split("/")[-1]
+        site = os.path.basename(os.path.dirname(filepath))
         # save rock layer name
         rock_layer = os.path.splitext(os.path.basename(filepath))[0]
 

@@ -43,6 +43,10 @@ def get_matching_default_df(lithologies, missing_prop_names):
 def find_missing_properties(property_df):
     """Find missing properties in the property DataFrame.
 
+    A property is missing if none of its rows has an ID. Rows without an ID are empty entries,
+    e.g. an empty template entry in a rock property file; other rows of the same property are
+    still data.
+
     Args:
         property_df (pd.DataFrame): DataFrame containing the properties to check
 
@@ -62,16 +66,13 @@ def find_missing_properties(property_df):
 
     if property_df.empty:
         return list(required_property_names)
-    no_id_props = list(property_df.loc[property_df["ID"].isna()]["property"])
-    # drop the missing id properties from the original DataFrame
-    removed_missing_id_property_df = property_df[~property_df["property"].isin(no_id_props)]
 
-    # find the missing properties
-    all_properties = list(removed_missing_id_property_df["property"].unique())
+    # properties with at least one row of data
+    all_properties = set(property_df.loc[property_df["ID"].notna(), "property"])
     if "hydraulic_conductivity" in all_properties:
-        all_properties[all_properties.index("hydraulic_conductivity")] = "intrinsic_permeability"
+        all_properties.add("intrinsic_permeability")
 
-    return list(required_property_names - set(all_properties))
+    return list(required_property_names - all_properties)
 
 
 def add_default_df(property_df, lithologies):
@@ -87,16 +88,16 @@ def add_default_df(property_df, lithologies):
     if property_df.empty:
         return load_default_df(lithologies)
 
-    no_id_props = list(property_df.loc[property_df["ID"].isna()]["property"])
-    # drop the missing id properties from the original DataFrame
-    removed_missing_id_property_df = property_df[~property_df["property"].isin(no_id_props)]
+    # drop only the rows without an ID (empty entries); other rows of the same property are data
+    # and stay, e.g. measurements from the other layers of a merged rock unit
+    property_with_id_df = property_df[property_df["ID"].notna()]
 
-    missing_prop_names = find_missing_properties(property_df).copy()
+    missing_prop_names = find_missing_properties(property_df)
 
     matching_default_df = get_matching_default_df(lithologies, missing_prop_names)
 
     add_default_property_df = pd.concat(
-        [df for df in [removed_missing_id_property_df, matching_default_df] if not df.empty],
+        [df for df in [property_with_id_df, matching_default_df] if not df.empty],
         ignore_index=True,
     )
     # Replace np.nan with None

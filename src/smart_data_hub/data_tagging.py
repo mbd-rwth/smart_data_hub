@@ -19,9 +19,11 @@ def string_in_strings(target, strings) -> bool:
         strings,
         list,
     ):  # for columns "simplified_lithology", "location", "agency", "unit_base",or "variable_unit_base"
-        for strings in strings:
-            # Split comma and slash
-            parts = [part.strip() for part in strings.replace("/", ",").split(",")]
+        for entry in strings:
+            if entry is None:
+                continue
+            # Split comma and slash; entries can be numbers, e.g. in "unit_base"
+            parts = [part.strip() for part in str(entry).replace("/", ",").split(",")]
 
             if target in parts:
                 return True
