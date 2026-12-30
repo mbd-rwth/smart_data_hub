@@ -1,4 +1,4 @@
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17939847.svg)](https://doi.org/10.5281/zenodo.17939847) [![github repo badge](https://img.shields.io/badge/github-repo-000.svg?logo=github&labelColor=gray&color=blue)](https://github.com/mbd-rwth/smart_data_hub) [![github license badge](https://img.shields.io/github/license/mbd-rwth/smart_data_hub)](https://github.com/mbd-rwth/smart_data_hub) [![Documentation Status](https://readthedocs.org/projects/smart_data_hub/badge/?version=latest)](https://smart_data_hub.readthedocs.io/en/latest/?badge=latest) [![build](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/build.yml/badge.svg)](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/build.yml) [![cffconvert](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/cffconvert.yml/badge.svg)](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/cffconvert.yml) [![link-check](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/link-check.yml/badge.svg)](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/link-check.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17939847.svg)](https://doi.org/10.5281/zenodo.17939847) [![github repo badge](https://img.shields.io/badge/github-repo-000.svg?logo=github&labelColor=gray&color=blue)](https://github.com/mbd-rwth/smart_data_hub) [![github license badge](https://img.shields.io/github/license/mbd-rwth/smart_data_hub)](https://github.com/mbd-rwth/smart_data_hub) [![Documentation Status](https://readthedocs.org/projects/smart_data_hub/badge/?version=latest)](https://smart-data-hub.readthedocs.io/en/latest/?badge=latest) [![build](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/build.yml/badge.svg)](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/build.yml) [![cffconvert](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/cffconvert.yml/badge.svg)](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/cffconvert.yml) [![link-check](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/link-check.yml/badge.svg)](https://github.com/mbd-rwth/smart_data_hub/actions/workflows/link-check.yml)
 
 # Smart Data Hub
 
@@ -12,7 +12,7 @@ which aims to provide innovative solutions in data-integrated simulation studies
 To install smart_data_hub from GitHub repository, do:
 
 ```console
-git clone git@github.com:CQ-QianChen/smart_data_hub.git
+git clone git@github.com:mbd-rwth/smart_data_hub.git
 cd smart_data_hub
 python -m pip install .
 ```
@@ -36,16 +36,20 @@ Use `export_data.py` to extract data for a specific site and model configuration
 | Field                            | Description                                                                                                                                                                                                               | Default behavior if omitted                                                      |
 |----------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|
 | `sampling_functions_by_property` | Maps a property name to the probability distribution function used when sampling/merging its values. Supported functions: `generate_lognorm`, `generate_PERT`, `generate_truncnorm`, `generate_uniform`, `generate_norm`. | If a property is not listed here, truncated normal distribution is used instead. Intrinsic permeability and electrical resistivity get a log-normal distribution fitted on a log10 scale instead (see the note below). |
-| `tag_dict`                       | Dictionary of tags used to filter the source dataset. Keys are tag types (e.g., `location`, `agency`, `simplified_lithology`); values are lists of tag names to match.                                                    | None                                                                             |
+| `tag_dict`                       | Dictionary of tags used to filter the source dataset. Keys are tag types (e.g., `location`, `agency`, `simplified_lithology`); values are lists of tag names to match. Tag names are case-sensitive. A tag name that matches no data of the site, e.g. a misspelled one, stops the export with an error that lists the tag names of the site. | None                                                                             |
 | `merge_unit_rock_prop`           | Groups multiple detailed rock unit/sequence names into a single merged rock unit. Keys are the merged unit name; values are lists of the original rock unit names to combine under that name.                             | If no merging is provided — apply the provided merged rock units                 |
 | `merge_unit_depth`               | Defines the top/bottom depth (in meters) for each merged rock unit boundary, used to build the site's stratigraphic geometry.                                                                                             | If no depth is provided - apply the provided depths for merged units             |
 
 
-**Note:** `merge_unit_rock_prop` and `merge_unit_depth` are typically used together — `merge_unit_rock_prop` defines *which* rock units to combine, while `merge_unit_depth` defines *where* (at what depth) each merged unit's boundaries lie.
+**Note:** 
 
-**Note:** when rock units are merged, the entries of all of them are pooled. An entry that is listed in several of these rock units (the same dataset, with the same ID) is counted once for each rock unit it is listed in, so it has more weight in the merged value. The number of datasets in the description of a merged entry includes these copies, and the ID of each copy is listed.
+1. `merge_unit_rock_prop` and `merge_unit_depth` are typically used together — `merge_unit_rock_prop` defines *which* rock units to combine, while `merge_unit_depth` defines *where* (at what depth) each merged unit's boundaries lie.
 
-**Note:** a merged entry is made by sampling all datasets of a property and combining the samples. Intrinsic permeability and electrical resistivity span several orders of magnitude, so they are merged on a log10 scale. How the fields of a merged entry are calculated is described in [Merged and default entries](src/smart_data_hub/dataset/rock_property/README.md#merged-and-default-entries).
+2. when rock units are merged, the entries of all of them are pooled. An entry that is listed in several of these rock units (the same dataset, with the same ID) is counted once for each rock unit it is listed in, so it has more weight in the merged value. The number of datasets in the description of a merged entry includes these copies, and the ID of each copy is listed.
+
+3. a merged entry is made by sampling all datasets of a property and combining the samples. Intrinsic permeability and electrical resistivity span several orders of magnitude, so they are merged on a log10 scale. How the fields of a merged entry are calculated is described in [Merged and default entries](src/smart_data_hub/dataset/rock_property/README.md#merged-and-default-entries).
+
+4. the automated merge is one of two options. It uses all available sources and one documented method, which keeps the result reproducible and reduces subjective choices. Where expert knowledge should guide the data preparation, users can instead select the entries of particular sources by filtering the table in the GUI, export them before merging with "Export Data" (CSV or YAML), and apply their own merging method. The source entries are also available as YAML files in the [`dataset`](./src/smart_data_hub/dataset/README.md) directory.
 
 ##### Output path
 
@@ -157,4 +161,4 @@ The authors of this project are [@CQ-QianChen](https://github.com/CQ-QianChen), 
 [@mboxberg](https://github.com/mboxberg).
 
 ## License
-`smart_data_hub` is released under the GNU General Public License v3.0. See [LICENSE](LICENSE) file for details.
+`smart_data_hub` is released under the MIT License. See [LICENSE](LICENSE) file for details.

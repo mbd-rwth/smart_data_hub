@@ -60,7 +60,9 @@ To see the results on the command line, run
 coverage report
 ```
 
-`coverage` can also generate output in HTML and other formats; see `coverage help` for more information.## Generating the API docs
+`coverage` can also generate output in HTML and other formats; see `coverage help` for more information.
+
+## Generating the API docs
 
 ```shell
 cd docs
@@ -123,7 +125,7 @@ In a new terminal:
 # OPTIONAL: prepare a new directory with fresh git clone to ensure the release
 # has the state of origin/main branch
 cd $(mktemp -d smart_data_hub.XXXXXX)
-git clone git@github.com:CQ-QianChen/smart_data_hub .
+git clone git@github.com:mbd-rwth/smart_data_hub .
 
 # make sure to have a recent version of pip and the publishing dependencies
 python -m pip install --upgrade pip
@@ -170,4 +172,4 @@ python -m twine upload dist/*
 
 ### (3/3) GitHub
 
-Don't forget to also make a [release on GitHub](https://github.com/CQ-QianChen/smart_data_hub/releases/new).GitHub-Zenodo integration will also trigger Zenodo into making a snapshot of your repository and sticking a DOI on it.
+Don't forget to also make a [release on GitHub](https://github.com/mbd-rwth/smart_data_hub/releases/new). GitHub-Zenodo integration will also trigger Zenodo into making a snapshot of your repository and sticking a DOI on it.

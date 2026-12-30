@@ -18,7 +18,10 @@ import numpy as np
 import uuid
 import scipy
 from smart_data_hub.add_default import add_default_df
+from smart_data_hub.data_tagging import available_tags_types
 from smart_data_hub.data_tagging import filter_tagged_data
+from smart_data_hub.data_tagging import get_tag_names
+from smart_data_hub.data_tagging import get_tagged_data_mask
 from smart_data_hub.dataframe2yaml import export2yaml
 from smart_data_hub.merge_method import merge_property_value
 from smart_data_hub.merge_method import (
@@ -644,6 +647,45 @@ def check_merge_unit_rock_prop(merge_unit_rock_prop, site_rock_layers, site_name
         raise ValueError(msg)
 
 
+def check_tag_dict(tag_dict, site_property_df, site_name) -> None:
+    """Check that every tag name in tag_dict matches some rock property data of the site.
+
+    Args:
+        tag_dict (dict[str, list[str]] | None): Tag filters applied to the site data.
+        site_property_df (pd.DataFrame): rock property data of the site.
+        site_name (str): Name of the site.
+
+    Raises:
+        ValueError: tag_dict is not a mapping, or names tag types or tag names that no data of the site has.
+    """
+    if tag_dict is None:
+        return
+    if not isinstance(tag_dict, dict):
+        msg = "tag_dict must map each tag type to a list of tag names"
+        raise ValueError(msg)
+    problems = []
+    for tag_type, tag_names in tag_dict.items():
+        if tag_type not in site_property_df.columns:
+            problems.append(f"{tag_type}: unknown tag type, use e.g. {', '.join(available_tags_types)}")
+            continue
+        if not isinstance(tag_names, list) or not tag_names:
+            problems.append(f"{tag_type}: must be a list of at least one tag name")
+            continue
+        unknown = [
+            tag_name
+            for tag_name in tag_names
+            if not get_tagged_data_mask(site_property_df, tag_type, [tag_name]).any()
+        ]
+        if unknown:
+            known = ""
+            if tag_type in available_tags_types:
+                known = f" (tag names of this site: {', '.join(sorted(get_tag_names(site_property_df[tag_type])))})"
+            problems.append(f"{tag_type}: unknown tag name(s) {', '.join(map(str, unknown))}{known}")
+    if problems:
+        msg = f"Invalid tag_dict for site {site_name}:\n  " + "\n  ".join(problems)
+        raise ValueError(msg)
+
+
 def check_merge_unit_depth(merge_unit_depth) -> None:
     """Check the depth settings of every rock interface before anything is exported.
 
@@ -736,6 +778,10 @@ def build_site_config(
             raise ValueError(msg)
     check_merge_unit_rock_prop(merge_unit_rock_prop, site_rock_layers[site_name], site_name)
     check_merge_unit_depth(merge_unit_depth)
+    tag_dict = raw_config.get("tag_dict")
+    if tag_dict is not None:
+        property_df = combine_rock_site_property()
+        check_tag_dict(tag_dict, property_df.loc[property_df["site"] == site_name], site_name)
 
     sampling_functions_by_property_dict = raw_config.get(
         "sampling_functions_by_property"
@@ -751,7 +797,7 @@ def build_site_config(
 
     return {
         "site_name": raw_config["site_name"],
-        "tag_dict": raw_config.get("tag_dict"),
+        "tag_dict": tag_dict,
         "sampling_functions_by_property": sampling_functions_by_property,
         "merge_unit_rock_prop": merge_unit_rock_prop,
         "merge_unit_depth": merge_unit_depth,

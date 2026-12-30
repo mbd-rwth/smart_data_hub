@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
 from smart_data_hub.data_tagging import filter_tagged_data
+from smart_data_hub.data_tagging import get_tag_names
 
 
 @pytest.fixture
@@ -62,3 +63,9 @@ def test_data_tagging(property_df, test_tag_dict):
         expected_df,
         check_dtype=False,
     )
+
+
+def test_get_tag_names(property_df):
+    # tag entries are split at commas and slashes, as filter_tagged_data matches them
+    assert get_tag_names(property_df["agency"]) == {"BGR", "BGE", "NAGRA", "BfS", "GRS"}
+    assert get_tag_names(property_df["simplified_lithology"]) == {"Mudstone", "Limestone", "Rocksalt"}

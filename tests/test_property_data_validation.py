@@ -1,4 +1,3 @@
-import os
 from importlib.resources import files
 from pathlib import Path
 import pytest
@@ -34,6 +33,11 @@ def geometry_file_paths():
     return get_path_in_dir(geometry_path)
 
 
+def short_geometry_path(path):
+    # Last three path components, "/"-separated on every OS (Path also accepts "/" on Windows)
+    return "/".join(Path(path).parts[-3:])
+
+
 def test_referenced_geometry_files_exist(merged_df):
     # --- Check if geometry data are complete ---#
     geometry_surface_output_paths_list = list(merged_df["geometry_surface_output_path"])
@@ -49,11 +53,9 @@ def test_referenced_geometry_files_exist(merged_df):
     for paths in geometry_surface_output_paths:
         if (paths is not None) and (str(paths) != "nan"):
             for path in paths.split(", "):
-                surface_output_paths.append(os.path.join(*path.split(os.sep)[-3:]))
+                surface_output_paths.append(short_geometry_path(path))
 
-    geometry_vtk_paths = [
-        os.path.join(*path.split(os.sep)[-3:]) for path in geometry_file_paths() if path.endswith(".vtk")
-    ]
+    geometry_vtk_paths = [short_geometry_path(path) for path in geometry_file_paths() if path.endswith(".vtk")]
 
     diff_geometry_names = set(surface_output_paths) - set(geometry_vtk_paths)
     assert not diff_geometry_names, f"Missing {diff_geometry_names} !"
@@ -68,7 +70,7 @@ def test_geometry_mesh_is_not_empty(file_path):
     rock_layer_ply = pv.read(file_path)
 
     assert not (rock_layer_ply.n_points == 0 and rock_layer_ply.n_cells == 0), (
-        f"{os.path.join(*file_path.split(os.sep)[-3:])} is a empty mesh!"
+        f"{short_geometry_path(file_path)} is an empty mesh!"
     )
 
 

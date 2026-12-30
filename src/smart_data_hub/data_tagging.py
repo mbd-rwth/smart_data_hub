@@ -1,5 +1,39 @@
 import pandas as pd
 
+# The tag types in the tag field of a rock property entry
+available_tags_types = ["agency", "location", "simplified_lithology"]
+
+
+def split_tag_entry(entry) -> list:
+    """Split a tag entry into its tag names at commas and slashes, e.g. "BGR/BGE" into ["BGR", "BGE"].
+
+    Args:
+        entry (str, int, float): a tag entry; entries can be numbers, e.g. in "unit_base".
+
+    Returns:
+        list: the tag names in the entry.
+    """
+    return [part.strip() for part in str(entry).replace("/", ",").split(",")]
+
+
+def get_tag_names(tag_column) -> set:
+    """Get all tag names used in a tag column.
+
+    Args:
+        tag_column (pd.Series): a tag column, e.g. "simplified_lithology", with a list of tag entries (or None) per row.
+
+    Returns:
+        set: the tag names, as string_in_strings matches them.
+    """
+    return {
+        name
+        for entries in tag_column
+        if isinstance(entries, list)
+        for entry in entries
+        if entry is not None
+        for name in split_tag_entry(entry)
+    }
+
 
 def string_in_strings(target, strings) -> bool:
     """Check if 'target' exists in 'strings'.
@@ -22,10 +56,7 @@ def string_in_strings(target, strings) -> bool:
         for entry in strings:
             if entry is None:
                 continue
-            # Split comma and slash; entries can be numbers, e.g. in "unit_base"
-            parts = [part.strip() for part in str(entry).replace("/", ",").split(",")]
-
-            if target in parts:
+            if target in split_tag_entry(entry):
                 return True
 
         return False

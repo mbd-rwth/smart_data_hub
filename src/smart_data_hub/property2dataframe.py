@@ -155,19 +155,14 @@ def combine_rock_site_property():
         pd.DataFrame: A DataFrame containing the combined properties.
     """
     # load YAML file paths from the rock_property directory
-    property_path = files("smart_data_hub") / "dataset" / "rock_property"
+    property_path = str(files("smart_data_hub") / "dataset" / "rock_property")
     property_file_paths = get_path_in_dir(property_path)
     yaml_property_paths = [path for path in property_file_paths if path.endswith(".yaml")]
 
-    # remove the YAML file paths in default directory
-    real_path = os.path.realpath(os.path.dirname(__file__))
-    default_path = os.path.realpath(
-        os.path.join(
-            real_path,
-            os.path.join(files("smart_data_hub") / "dataset" / "rock_property" / "default"),
-        ),
-    )
-    yaml_rock_property_paths = [path for path in yaml_property_paths if default_path not in path]
+    # remove the YAML file paths in the default directory
+    yaml_rock_property_paths = [
+        path for path in yaml_property_paths if os.path.relpath(path, property_path).split(os.sep)[0] != "default"
+    ]
 
     # load all rock layer properties to a Pandas DataFrame
     property_df = load_rock_property(yaml_rock_property_paths)
