@@ -3,7 +3,10 @@ import numpy as np
 import pandas as pd
 import pytest
 import scipy.constants as sc
+import scipy.stats  # used by eval of sampled_data strings
+from scipy.stats import truncnorm
 from smart_data_hub.merge_method import dict_property_cv
+from smart_data_hub.merge_method import dict_property_log10_std
 from smart_data_hub.merge_method import format_number_adaptive
 from smart_data_hub.merge_method import generate_lognorm
 from smart_data_hub.merge_method import generate_PERT
@@ -24,6 +27,8 @@ from smart_data_hub.merge_method import value_uniform_mask
 
 SAMPLE_SIZE = 10000000
 RANDOM_STATE = 21
+# tolerance for the mean and standard deviation of log10 values
+LOG10_TOLERANCE = 0.01
 
 
 @pytest.fixture
@@ -928,12 +933,14 @@ def test_generate_samples(
         random_state=RANDOM_STATE,
     )
 
-    assert np.min(ip_lognorm_df_samples) >= 0.0
-    # multiple with the coefficient of variation (CV) for intrinsic permeability
-    ip_cv = dict_property_cv["intrinsic_permeability"]
-    # samples were filtered within three standard deviation of the mean
-    assert np.std(ip_lognorm_df_samples) < value_ip * ip_cv
-    assert abs(np.mean(ip_lognorm_df_samples) - value_ip) < value_ip * ip_cv
+    assert np.min(ip_lognorm_df_samples) > 0.0
+    # a single value of intrinsic permeability is the median: the log10 values are normally distributed around its
+    # log10 value, with the standard deviation in dict_property_log10_std
+    ip_lognorm_log10_samples = np.log10(ip_lognorm_df_samples)
+    assert abs(np.median(ip_lognorm_log10_samples) - np.log10(value_ip)) < LOG10_TOLERANCE
+    # samples were filtered within three standard deviation of the mean of the log10 values
+    ip_log10_std = dict_property_log10_std["intrinsic_permeability"] * truncnorm(-3, 3).std()
+    assert abs(np.std(ip_lognorm_log10_samples) - ip_log10_std) < LOG10_TOLERANCE
 
     hc_lognorm_df = test_masks_df[is_lognorm_mask & hc_mask]
     hc_lognorm_df_samples = generate_samples(
@@ -1157,3 +1164,127 @@ def test_merge_property_value(test_masks_df):
     assert (
         ip_nonscalar_df["value"].values.tolist() == merged_hc_truncnorm_nonscalar_df.iloc[1:3]["value"].values.tolist()
     )
+
+
+
+def log_scale_df(property_name, rows):
+    """Datasets of one property, each given by [value, value_min, value_max]."""
+    property_df = pd.DataFrame(rows, columns=["value", "value_min", "value_max"])
+    property_df["value_std"] = None
+    property_df["sampled_data"] = None
+    property_df["sample_size"] = None
+    property_df["property"] = property_name
+    property_df["type"] = "scalar"
+    property_df["ID"] = [str(uuid.uuid4()) for _ in rows]
+    return property_df.replace({np.nan: None})
+
+
+@pytest.mark.parametrize(
+    ("property_name", "value", "value_min", "value_max"),
+    [("intrinsic_permeability", 3e-17, 1e-17, 1e-16), ("electrical_resistivity", 30.0, 10.0, 100.0)],
+)
+def test_generate_samples_log_scale(property_name, value, value_min, value_max):
+    log10_min, log10_value, log10_max = np.log10([value_min, value, value_max])
+
+    # a range is sampled from a uniform distribution of the log10 values
+    uniform_samples = generate_samples(
+        log_scale_df(property_name, [[None, value_min, value_max]]),
+        "is_uniform_df",
+        random_state=RANDOM_STATE,
+    )
+    assert np.min(uniform_samples) >= value_min
+    assert np.max(uniform_samples) <= value_max
+    uniform_log10_samples = np.log10(uniform_samples)
+    assert abs(np.mean(uniform_log10_samples) - (log10_min + log10_max) / 2) < LOG10_TOLERANCE
+    assert abs(np.std(uniform_log10_samples) - (log10_max - log10_min) / np.sqrt(12)) < LOG10_TOLERANCE
+
+    # a value with a range is sampled from a PERT distribution of the log10 values
+    PERT_samples = generate_samples(
+        log_scale_df(property_name, [[value, value_min, value_max]]),
+        "is_PERT_df",
+        random_state=RANDOM_STATE,
+    )
+    assert np.min(PERT_samples) >= value_min
+    assert np.max(PERT_samples) <= value_max
+    PERT_log10_samples = np.log10(PERT_samples)
+    assert abs(np.mean(PERT_log10_samples) - (log10_min + 4 * log10_value + log10_max) / 6) < LOG10_TOLERANCE
+    assert (
+        abs(np.std(PERT_log10_samples) - np.sqrt((log10_value - log10_min) * (log10_max - log10_value) / 7))
+        < LOG10_TOLERANCE
+    )
+
+
+def distribution_of(sampled_data):
+    """The distribution of a sampled_data string, without its .rvs(...) call."""
+    return eval(sampled_data.split(".rvs(")[0])
+
+
+def test_merge_log_scale_range():
+    value_min, value_max = 10.0, 100.0
+    merged = merge_property_value(log_scale_df("electrical_resistivity", [[None, value_min, value_max]])).iloc[0]
+
+    # the merged value is the median of the log-uniform samples, not the middle of the range
+    assert merged["value"] == pytest.approx(np.sqrt(value_min * value_max), rel=0.01)
+    assert merged["value"] == format_number_adaptive(distribution_of(merged["sampled_data"]).median())
+
+
+@pytest.mark.parametrize(
+    ("property_name", "value"),
+    [("intrinsic_permeability", 1e-16), ("electrical_resistivity", 100.0)],
+)
+def test_merge_log_scale_single_value(property_name, value):
+    property_df = log_scale_df(property_name, [[value, None, None]])
+    merged = merge_property_value(property_df).iloc[0]
+    dist = distribution_of(merged["sampled_data"])
+
+    # a log-normal distribution fitted on a log10 scale, starting at zero
+    assert merged["sampled_data"].startswith("scipy.stats.lognorm(")
+    assert dist.support()[0] == 0.0
+    assert "A lognormal distribution fitted on a log10 scale to 1 dataset with id:" in merged["description"]
+    # the single value is the median, with the spread in dict_property_log10_std, cut at three standard deviations
+    assert merged["value"] == pytest.approx(value, rel=0.01)
+    assert merged["value"] == format_number_adaptive(dist.median())
+    log10_std = dict_property_log10_std[property_name] * truncnorm(-3, 3).std()
+    assert dist.kwds["s"] == pytest.approx(log10_std * np.log(10), rel=0.01)
+    # value_std, value_min and value_max are the statistics of the samples
+    assert np.allclose(
+        merged[["value_std", "value_min", "value_max"]].to_numpy(dtype=float),
+        np.array(get_sample_statistics(property_df)[1:]),
+    )
+
+
+def test_merge_log_scale_with_zero():
+    # 0 has no log10 value: a range starting at 0 is sampled on a linear scale, and only positive samples are kept
+    for rows in ([[None, 0.0, 1e-15]], [[1e-16, 0.0, 1e-15]], [[1e-16, 0.0, None]]):
+        merged = merge_property_value(log_scale_df("intrinsic_permeability", rows)).iloc[0]
+        assert merged["value_min"] > 0.0
+        assert merged["sampled_data"].startswith("scipy.stats.lognorm(")
+
+    # a value of 0 is left out
+    with_zero = merge_property_value(log_scale_df("intrinsic_permeability", [[0.0, None, None], [None, 1e-18, 1e-16]]))
+    without_zero = merge_property_value(log_scale_df("intrinsic_permeability", [[None, 1e-18, 1e-16]]))
+    assert with_zero["value"].iloc[0] == without_zero["value"].iloc[0]
+
+    with pytest.raises(ValueError, match="have to be positive"):
+        merge_property_value(log_scale_df("intrinsic_permeability", [[0.0, None, None]]))
+
+
+def test_merge_log_scale_with_another_distribution():
+    property_df = log_scale_df("intrinsic_permeability", [[1e-18, None, None], [1e-16, None, None]])
+
+    # generate_lognorm means the log-normal distribution fitted on a log10 scale
+    merged = merge_property_value(
+        property_df,
+        sampling_functions_by_property={"intrinsic_permeability": generate_lognorm},
+    ).iloc[0]
+    assert merged["sampled_data"].startswith("scipy.stats.lognorm(")
+    assert "loc=" not in merged["sampled_data"]
+
+    # another distribution is fitted to the mean of the samples, which is the value
+    merged = merge_property_value(
+        property_df,
+        sampling_functions_by_property={"intrinsic_permeability": generate_truncnorm},
+    ).iloc[0]
+    assert merged["sampled_data"].startswith("scipy.stats.truncnorm(")
+    assert "A truncated normal distribution fitted from 2 combined datasets" in merged["description"]
+    assert merged["value"] == get_sample_statistics(property_df)[0]

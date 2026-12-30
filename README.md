@@ -35,13 +35,17 @@ Use `export_data.py` to extract data for a specific site and model configuration
 
 | Field                            | Description                                                                                                                                                                                                               | Default behavior if omitted                                                      |
 |----------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|
-| `sampling_functions_by_property` | Maps a property name to the probability distribution function used when sampling/merging its values. Supported functions: `generate_lognorm`, `generate_PERT`, `generate_truncnorm`, `generate_uniform`, `generate_norm`. | If a property is not listed here, truncated normal distribution is used instead. |
+| `sampling_functions_by_property` | Maps a property name to the probability distribution function used when sampling/merging its values. Supported functions: `generate_lognorm`, `generate_PERT`, `generate_truncnorm`, `generate_uniform`, `generate_norm`. | If a property is not listed here, truncated normal distribution is used instead. Intrinsic permeability and electrical resistivity get a log-normal distribution fitted on a log10 scale instead (see the note below). |
 | `tag_dict`                       | Dictionary of tags used to filter the source dataset. Keys are tag types (e.g., `location`, `agency`, `simplified_lithology`); values are lists of tag names to match.                                                    | None                                                                             |
 | `merge_unit_rock_prop`           | Groups multiple detailed rock unit/sequence names into a single merged rock unit. Keys are the merged unit name; values are lists of the original rock unit names to combine under that name.                             | If no merging is provided — apply the provided merged rock units                 |
 | `merge_unit_depth`               | Defines the top/bottom depth (in meters) for each merged rock unit boundary, used to build the site's stratigraphic geometry.                                                                                             | If no depth is provided - apply the provided depths for merged units             |
 
 
 **Note:** `merge_unit_rock_prop` and `merge_unit_depth` are typically used together — `merge_unit_rock_prop` defines *which* rock units to combine, while `merge_unit_depth` defines *where* (at what depth) each merged unit's boundaries lie.
+
+**Note:** when rock units are merged, the entries of all of them are pooled. An entry that is listed in several of these rock units (the same dataset, with the same ID) is counted once for each rock unit it is listed in, so it has more weight in the merged value. The number of datasets in the description of a merged entry includes these copies, and the ID of each copy is listed.
+
+**Note:** a merged entry is made by sampling all datasets of a property and combining the samples. Intrinsic permeability and electrical resistivity span several orders of magnitude, so they are merged on a log10 scale. How the fields of a merged entry are calculated is described in [Merged and default entries](src/smart_data_hub/dataset/rock_property/README.md#merged-and-default-entries).
 
 ##### Output path
 

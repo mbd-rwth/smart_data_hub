@@ -364,7 +364,7 @@ def export_site_merged_rock_units_yaml(
         tag_dict (dict[str, list[str]]): Tag filters applied to the site data.
         sampling_functions_by_property (dict[str, callable]): Mapping of property
             names to desired sampling functions.
-        path_to_save_yaml (str): The path to save the output YAML files.
+        path_to_save_rock_yaml (str): The path to save the output YAML files.
     """
     # get all rock properties for all sites
     df1 = combine_rock_site_property()

@@ -411,6 +411,9 @@ def generate_norm(value, value_std, as_string=False, **kwargs):
     return norm(loc=norm_mean, scale=norm_std)
 
 
+# Properties that span several orders of magnitude. Their samples are drawn, filtered and fitted on a log10 scale:
+properties_for_log_scale = ["intrinsic_permeability", "electrical_resistivity"]
+
 # Get the coefficient of variation (CV) for each property. Note: generated from recommended_CV.py
 dict_property_cv = {
     "intrinsic_permeability": 4.16024,
@@ -421,6 +424,13 @@ dict_property_cv = {
     "thermal_conductivity": 0.23512,
     "porosity": 0.36285,
     "s_wave_velocity": 0.12935,
+}
+
+# The standard deviation of the log10 values (in orders of magnitude) assumed for a dataset given by a single value of a
+# property in properties_for_log_scale. Note: generated from recommended_CV.py
+dict_property_log10_std = {
+    "intrinsic_permeability": 1.74015,
+    "electrical_resistivity": 0.94073,
 }
 
 
@@ -441,11 +451,13 @@ def generate_samples(
         ValueError: If the distribution type is not recognized.
 
     Returns:
-        np.ndarray: The generated samples falls within three standard deviations of the mean.
+        np.ndarray: The generated samples falls within three standard deviations of the mean (of the log10 values
+            for a property in properties_for_log_scale).
     """
     samples_combined = []
     # Get the property name
     property_name = input_df_group["property"].iloc[0]
+    log_scale = property_name in properties_for_log_scale
     for (
         sample_size,
         sampled_data,
@@ -470,15 +482,22 @@ def generate_samples(
             # if the scipy.stats.rvs or numpy array is provided
             samples = eval(sampled_data) if isinstance(sampled_data, str) else np.array(sampled_data)
         elif df_pdf_type == "is_uniform_df":
+            # 0 has no log10 value, so a range starting at 0 is sampled on a linear scale
+            log10_range = log_scale and value_min > 0
+            if log10_range:
+                value_min = np.log10(value_min)
+                value_max = np.log10(value_max)
             uniform_samples = generate_uniform(value_min, value_max).rvs(
                 size=sample_size,
                 random_state=random_state,
             )
             samples = uniform_samples
+            if log10_range:
+                samples = np.power(10, samples)
         elif df_pdf_type == "is_truncnorm_df":
             if (
                 (value_max is None) and (property_name == "porosity")
-            ):  # if the property is porosity, condition isproperty_name == "porosity" not necessary, just for safety check
+            ):  # if the property is porosity, condition is property_name == "porosity" not necessary, just for safety check
                 value_max = 1.0
 
             truncnorm_samples = generate_truncnorm(
@@ -488,6 +507,18 @@ def generate_samples(
                 value_max,
             ).rvs(size=sample_size, random_state=random_state)
             samples = truncnorm_samples
+        elif df_pdf_type == "is_lognorm_df" and log_scale and pd.isna(value_std) and value > 0:
+            # a single value is the median: the log10 values are normally distributed around its log10 value,
+            # within the log10 of value_min and value_max if these are given
+            log10_min = np.log10(value_min) if pd.notna(value_min) and value_min > 0 else -np.inf
+            log10_max = np.log10(value_max) if pd.notna(value_max) else np.inf
+            log10_samples = generate_truncnorm(
+                np.log10(value),
+                dict_property_log10_std[property_name],
+                log10_min,
+                log10_max,
+            ).rvs(size=sample_size, random_state=random_state)
+            samples = np.power(10, log10_samples)
         elif df_pdf_type == "is_lognorm_df":
             if pd.isna(value_std):  # check both None and NaN
                 value_std = value * dict_property_cv[property_name]
@@ -503,14 +534,32 @@ def generate_samples(
             if (value_max is None) and (property_name == "porosity"):  # if the property is porosity
                 value_max = 1.0
 
+            # 0 has no log10 value, so a range starting at 0 is sampled on a linear scale
+            log10_range = log_scale and value_min > 0
+            if log10_range:
+                value = np.log10(value)
+                value_min = np.log10(value_min)
+                value_max = np.log10(value_max)
             PERT_samples = generate_PERT(value, value_min, value_max).rvs(
                 size=sample_size,
                 random_state=random_state,
             )
             samples = PERT_samples
+            if log10_range:
+                samples = np.power(10, samples)
         else:
             msg = f"The df_pdf_type {df_pdf_type} is not recognized!"
             raise ValueError(msg)
+
+        if log_scale:
+            # 0 has no log10 value: keep the positive samples within three standard deviations of the mean of their
+            # log10 values
+            samples = samples[samples > 0]
+            log10_samples = np.log10(samples)
+            if samples.size > 1 and np.std(log10_samples) > 0:
+                samples = samples[np.abs(stats.zscore(log10_samples)) < 3]
+            samples_combined.append(samples)
+            continue
 
         # Keep porosity samples with value <= 1
         if property_name == "porosity":
@@ -528,16 +577,21 @@ def generate_samples(
     return np.concatenate(samples_combined)
 
 
-def get_sample_statistics(input_property_group):
+def get_sample_statistics(input_property_group, return_samples=False):
     """This function concatenates samples from different distributions for a group of input data and computes statistical properties (mean, std, min, max).
 
     Args:
         input_property_group (pd.DataFrame): DataFrame containing values for one specific property.
+        return_samples (bool): If True, also return the combined samples. Default is False.
+
+    Raises:
+        ValueError: If no samples are left, because the values of a property in properties_for_log_scale aren't positive.
 
     Returns:
         tuple: A tuple containing the mean, standard deviation, minimum value, maximum value of the combined samples.
                The tuple is in the following order:
                (samples_mean, samples_std, samples_min, samples_max)
+               If return_samples is True, the combined samples are added as the fifth element.
     """
     # Generate samples for each distribution type
     sample_combined = []
@@ -573,18 +627,25 @@ def get_sample_statistics(input_property_group):
         sample_combined.append(generate_samples(is_PERT_df, "is_PERT_df"))
 
     samples_all = np.concatenate(sample_combined)
+    if samples_all.size == 0:
+        property_name = input_property_group["property"].iloc[0]
+        msg = f"No samples of {property_name} are left to merge: its values have to be positive."
+        raise ValueError(msg)
     # compute statistical properties
     samples_mean = np.mean(samples_all)
     samples_std = np.std(samples_all)
     samples_min = np.min(samples_all)
     samples_max = np.max(samples_all)
 
-    return (
+    statistics = (
         format_number_adaptive(samples_mean),
         format_number_adaptive(samples_std),
         format_number_adaptive(samples_min),
         format_number_adaptive(samples_max),
     )
+    if return_samples:
+        return (*statistics, samples_all)
+    return statistics
 
 
 # --- Merge property values from multiple datasets into a single DataFrame with combined statistics ---#
@@ -654,6 +715,8 @@ def merge_property_value(
         sample_size (int): The number of samples to generate for each merged dataset. Default is 1000000.
         source_type (str): "merged" or "default". Default is "merged".
         sampling_functions_by_property (dict): A dictionary mapping property names to desired sampling functions. If provided, the function will use the specified sampling functions for each property instead of the truncnorm.
+            For a property in properties_for_log_scale, generate_lognorm means the log-normal distribution fitted on
+            a log10 scale.
 
     Returns:
         pd.DataFrame: DataFrame containing merged property values, summary statistics, distribution parameters, and metadata for each property.
@@ -719,7 +782,8 @@ def merge_property_value(
                 samples_std,
                 samples_min,
                 samples_max,
-            ) = get_sample_statistics(input_property_group)
+                samples_all,
+            ) = get_sample_statistics(input_property_group, return_samples=True)
 
             sample_statistics_config = {
                 "value": samples_mean,
@@ -728,15 +792,27 @@ def merge_property_value(
                 "value_max": samples_max,
             }
             property_name = property_group_keys[0]
+            sampling_function = (sampling_functions_by_property or {}).get(property_name)
+            description_fitted = "fitted from"
+            samples_value = samples_mean
             # if all values are identical, then no sampling is needed
             if samples_std == 0.0:
                 samples_min, samples_max, sampling_dist = None, None, None
                 description_dist = "All values are identical. All samples are"
 
-            elif (sampling_functions_by_property) and (property_name in sampling_functions_by_property):
-                # use desired sampling functions
+            elif property_name in properties_for_log_scale and sampling_function in {None, generate_lognorm}:
+                # fit a log-normal distribution to the mean and standard deviation of the log10 values: its median
+                # (the scale) is 10 to the power of the mean, and its s is the standard deviation of the natural logarithm
+                log10_samples = np.log10(samples_all)
+                # the value is the median of the log-normal distribution
+                samples_value = format_number_adaptive(10 ** np.mean(log10_samples))
+                log_std = format_number_adaptive(np.std(log10_samples) * np.log(10))
+                sampling_dist = f"scipy.stats.lognorm(s={log_std}, scale={samples_value})"
+                description_dist = distribution_descriptions[generate_lognorm]
+                description_fitted = "fitted on a log10 scale to"
 
-                sampling_function = sampling_functions_by_property[property_name]
+            elif sampling_function is not None:
+                # use desired sampling functions
                 sampling_dist = sampling_function(as_string=True, **sample_statistics_config)
                 # get distribution description according to the sampling function
                 description_dist = distribution_descriptions.get(
@@ -764,7 +840,7 @@ def merge_property_value(
                 "property": property_name,
                 "type": "scalar",
                 "source": source_type,
-                "value": samples_mean,
+                "value": samples_value,
                 "value_min": samples_min,
                 "value_max": samples_max,
                 "value_std": samples_std,
@@ -783,7 +859,7 @@ def merge_property_value(
             }
             if source_type in {"default", "merged"}:
                 property_dict["description"] = (
-                    f"{description_dist} fitted from {number_of_datasets} {print_before_id} {ids_combined}."
+                    f"{description_dist} {description_fitted} {number_of_datasets} {print_before_id} {ids_combined}."
                 )
 
                 property_dict["ID"] = str(
